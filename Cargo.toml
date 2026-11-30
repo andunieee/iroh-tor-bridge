@@ -1,0 +1,35 @@
+[workspace]
+resolver = "3"
+members = ["relay", "tor-peer", "clear-peer"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+
+[workspace.dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+futures = "0.3"
+iroh = "1.5"
+iroh-relay = { version = "1.5", features = ["server"] }
+arti-client = { version = "0.48", default-features = false, features = [
+    "tokio",
+    "rustls",
+    "compression",
+    "static-sqlite",
+    "onion-service-client",
+    "onion-service-service",
+] }
+rustls = { version = "0.23", default-features = false, features = ["ring"] }
+safelog = "0.10"
+tor-cell = "0.48"
+tor-hsservice = "0.48"
+tor-proto = "0.48"
+tor-rtcompat = { version = "0.48", default-features = false, features = ["tokio", "rustls"] }
+tokio = { version = "1", features = ["full"] }
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", features = ["env-filter"] }
+url = "2"
+
+[profile.dev.package."*"]
+opt-level = 2

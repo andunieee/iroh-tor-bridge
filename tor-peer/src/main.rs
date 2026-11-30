@@ -4,20 +4,26 @@
 //!   address discovery and no holepunching that could reveal our address.
 //! - The only transport is the relay, reached at its `.onion` URL through a
 //!   local HTTP proxy whose upstream connections are made by an embedded arti.
-//! - No address lookup (DNS/pkarr) is configured, so nothing is published.
+//! - Address lookup is resolve-only (n0's pkarr over HTTPS, through the proxy),
+//!   so nothing is published and peers are found by endpoint id alone.
+//! - Hosts other than `.onion` ones (other relays, the pkarr server) are reached
+//!   through the relay's onion CONNECT gateway, never through a Tor exit. That
+//!   way we can open our own relay session on a clearnet peer's home relay.
 //!
-//! The peer prints the address a clearnet peer can dial: our endpoint id plus
-//! the relay's *clearnet* URL. Both URLs reach the same relay process.
+//! A clearnet peer dials us with our endpoint id plus the relay's *clearnet*
+//! URL. Both URLs reach the same relay process.
 
 mod proxy;
 
 use std::path::PathBuf;
+use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result};
 use arti_client::TorClient;
 use arti_client::config::TorClientConfigBuilder;
 use clap::Parser;
+use iroh::address_lookup::PkarrResolver;
 use iroh::endpoint::{Connection, PortmapperConfig, presets};
 use iroh::{
     Endpoint, EndpointAddr, EndpointId, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl,
@@ -32,6 +38,9 @@ struct Args {
     /// The relay's onion URL, e.g. http://xxxx.onion:80/
     #[arg(long)]
     relay_onion: RelayUrl,
+    /// Onion port of the relay's CONNECT gateway.
+    #[arg(long, default_value_t = 81)]
+    gateway_port: u16,
     /// Directory for arti state.
     #[arg(long, default_value = "tor-peer-arti-state")]
     state_dir: PathBuf,
@@ -65,7 +74,15 @@ async fn main() -> Result<()> {
 
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let proxy_addr = listener.local_addr()?;
-    tokio::spawn(proxy::serve(listener, tor.clone()));
+    let gateway = proxy::Gateway {
+        host: args
+            .relay_onion
+            .host_str()
+            .context("relay url has no host")?
+            .to_string(),
+        port: args.gateway_port,
+    };
+    tokio::spawn(proxy::serve(listener, tor.clone(), Arc::new(gateway)));
     info!(%proxy_addr, "local tor proxy listening");
 
     wait_for_onion_relay(&tor, &args.relay_onion).await?;
@@ -79,6 +96,7 @@ async fn main() -> Result<()> {
     let endpoint = Endpoint::builder(presets::Minimal)
         .clear_ip_transports()
         .clear_address_lookup()
+        .address_lookup(PkarrResolver::n0_dns())
         .relay_mode(RelayMode::Custom(relay_map))
         .proxy_url(format!("http://{proxy_addr}").parse()?)
         .portmapper_config(PortmapperConfig::Disabled)
@@ -95,9 +113,9 @@ async fn main() -> Result<()> {
     println!("tor peer endpoint id: {}", endpoint.id());
 
     if let Some(target) = args.dial {
-        println!("dialing clearnet peer {target} through the onion relay...");
+        println!("dialing clearnet peer {target} via the relay gateway...");
         println!();
-        call_clearnet_peer(&endpoint, target, args.relay_onion, args.count).await?;
+        call_clearnet_peer(&endpoint, target, args.count).await?;
         endpoint.close().await;
         return Ok(());
     }
@@ -172,16 +190,11 @@ async fn try_ping(
     Ok(status)
 }
 
-/// Dials a clearnet peer by endpoint id through our onion relay. Our packets
-/// leave over Tor, land on the relay's onion service, and the relay forwards
-/// them to the clearnet peer's relay connection.
-async fn call_clearnet_peer(
-    endpoint: &Endpoint,
-    target: EndpointId,
-    relay_url: RelayUrl,
-    count: usize,
-) -> Result<()> {
-    let addr = EndpointAddr::new(target).with_relay_url(relay_url);
+/// Dials a clearnet peer by endpoint id alone. Address lookup finds its home
+/// relay, and iroh opens a relay session there through the gateway tunnel, so
+/// our packets travel over Tor to our relay and on to theirs.
+async fn call_clearnet_peer(endpoint: &Endpoint, target: EndpointId, count: usize) -> Result<()> {
+    let addr = EndpointAddr::new(target);
     let start = std::time::Instant::now();
     let conn = tokio::time::timeout(Duration::from_secs(120), endpoint.connect(addr, ALPN))
         .await

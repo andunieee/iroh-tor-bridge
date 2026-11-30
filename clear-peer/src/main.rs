@@ -1,16 +1,17 @@
 //! A regular clearnet iroh peer that can dial the Tor peer, or wait for the Tor
-//! peer to dial it, through the shared relay.
+//! peer to dial it.
 //!
-//! It only knows endpoint ids and the relay's clearnet URL. The relay routes
-//! packets between the two peers, so neither side needs a direct path to the
-//! other.
+//! It uses the stock n0 setup (default relays and address lookup) and knows
+//! nothing special about Tor. To dial the Tor peer it is given the Tor peer's
+//! endpoint id plus the clearnet URL of the relay the Tor peer is homed on, just
+//! like any other `EndpointAddr`.
 
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use clap::Parser;
 use iroh::endpoint::{Connection, presets};
-use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl};
+use iroh::{Endpoint, EndpointAddr, EndpointId, RelayUrl};
 use tracing::{info, warn};
 
 const ALPN: &[u8] = b"iroh-tor-bridge/echo/0";
@@ -20,9 +21,9 @@ struct Args {
     /// Endpoint id printed by the tor peer.
     #[arg(long, required_unless_present = "listen")]
     endpoint_id: Option<EndpointId>,
-    /// The relay's clearnet URL.
-    #[arg(long)]
-    relay_url: RelayUrl,
+    /// Clearnet URL of the tor peer's relay.
+    #[arg(long, required_unless_present = "listen")]
+    relay_url: Option<RelayUrl>,
     /// Wait for the tor peer to connect instead of dialing it.
     #[arg(long)]
     listen: bool,
@@ -31,15 +32,8 @@ struct Args {
     count: usize,
 }
 
-fn relay_map(relay_url: RelayUrl) -> RelayMap {
-    // The relay runs without a QUIC address discovery server.
-    RelayMap::from(RelayConfig::new(relay_url, None))
-}
-
-async fn bind(relay_url: RelayUrl) -> Result<Endpoint> {
-    let endpoint = Endpoint::builder(presets::Minimal)
-        .clear_address_lookup()
-        .relay_mode(RelayMode::Custom(relay_map(relay_url)))
+async fn bind() -> Result<Endpoint> {
+    let endpoint = Endpoint::builder(presets::N0)
         .alpns(vec![ALPN.to_vec()])
         .bind()
         .await?;
@@ -56,12 +50,15 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
 
-    let endpoint = bind(args.relay_url.clone()).await?;
+    let endpoint = bind().await?;
     info!(id = %endpoint.id(), "clear peer online");
 
     if args.listen {
         println!();
         println!("clear peer endpoint id: {}", endpoint.id());
+        for relay in endpoint.addr().relay_urls() {
+            println!("clear peer home relay: {relay}");
+        }
         println!("call it from the tor peer with:");
         println!(
             "  cargo run -p tor-peer -- --relay-onion <onion-url> --dial {}",
@@ -88,7 +85,10 @@ async fn main() -> Result<()> {
     let target = args
         .endpoint_id
         .context("--endpoint-id is required unless --listen is set")?;
-    let addr = EndpointAddr::new(target).with_relay_url(args.relay_url);
+    let relay_url = args
+        .relay_url
+        .context("--relay-url is required unless --listen is set")?;
+    let addr = EndpointAddr::new(target).with_relay_url(relay_url);
     let start = Instant::now();
     let conn = tokio::time::timeout(Duration::from_secs(120), endpoint.connect(addr, ALPN))
         .await

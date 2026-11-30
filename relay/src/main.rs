@@ -42,7 +42,11 @@ async fn main() -> Result<()> {
     tracing_subscriber::fmt()
         .with_env_filter(
             tracing_subscriber::EnvFilter::try_from_default_env()
-                .unwrap_or_else(|_| "warn,relay=info,iroh_relay=info".into()),
+                // `iroh_relay` logs each accepted clearnet connection (with its
+                // peer IP) at debug level, so enable debug for that listener.
+                .unwrap_or_else(|_| {
+                    "warn,relay=info,iroh_relay=info,iroh_relay::server::http_server=debug".into()
+                }),
         )
         .init();
     let _ = rustls::crypto::ring::default_provider().install_default();
@@ -126,7 +130,7 @@ async fn forward(req: StreamRequest, onion_port: u16, target: SocketAddr) -> Res
     }
     let mut local = tokio::net::TcpStream::connect(target).await?;
     let mut onion = req.accept(Connected::new_empty()).await?;
-    info!("accepted onion stream");
+    info!("accepted onion stream (client IP hidden by Tor)");
     // Arti has no half-close: once the relay side finishes, the onion stream is
     // closed entirely, so the pending read ends in an error rather than EOF.
     match tokio::io::copy_bidirectional(&mut onion, &mut local).await {

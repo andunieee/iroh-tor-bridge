@@ -1,8 +1,8 @@
 # iroh-tor-bridge
 
-This is a proof of concept for ensuring that [`cassis`](../cassis) users can be
-anonymous and keep running their order pages or making payments over Tor, even
-when the other side of the connection does not use Tor.
+This is a proof of concept for ensuring that [`cassis`](https://github.com/cassiscash/cassis)
+users can be anonymous and keep running their order pages or making payments
+over Tor, even when the other side of the connection does not use Tor.
 
 Nothing here is production software and nothing is wired into cassis yet. The
 binaries currently just exchange echo messages to prove that the network path

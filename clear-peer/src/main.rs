@@ -12,7 +12,7 @@ use iroh::endpoint::presets;
 use iroh::{Endpoint, EndpointAddr, EndpointId, RelayConfig, RelayMap, RelayMode, RelayUrl};
 use tracing::info;
 
-const ALPN: &[u8] = b"iroh-tor-test/echo/0";
+const ALPN: &[u8] = b"iroh-tor-bridge/echo/0";
 
 #[derive(Parser, Debug)]
 struct Args {
@@ -36,7 +36,7 @@ async fn main() -> Result<()> {
         .init();
     let args = Args::parse();
 
-    // The test relay runs without a QUIC address discovery server.
+    // The relay runs without a QUIC address discovery server.
     let relay_map = RelayMap::from(RelayConfig::new(args.relay_url.clone(), None));
     let endpoint = Endpoint::builder(presets::Minimal)
         .clear_address_lookup()

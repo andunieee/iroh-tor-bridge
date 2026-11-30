@@ -23,7 +23,7 @@ use iroh::{Endpoint, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::{info, warn};
 
-const ALPN: &[u8] = b"iroh-tor-test/echo/0";
+const ALPN: &[u8] = b"iroh-tor-bridge/echo/0";
 
 #[derive(Parser, Debug)]
 struct Args {

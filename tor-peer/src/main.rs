@@ -19,7 +19,9 @@ use arti_client::TorClient;
 use arti_client::config::TorClientConfigBuilder;
 use clap::Parser;
 use iroh::endpoint::{Connection, PortmapperConfig, presets};
-use iroh::{Endpoint, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl};
+use iroh::{
+    Endpoint, EndpointAddr, EndpointId, NetReportConfig, RelayConfig, RelayMap, RelayMode, RelayUrl,
+};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tracing::{info, warn};
 
@@ -36,6 +38,13 @@ struct Args {
     /// Directory for arti state.
     #[arg(long, default_value = "tor-peer-arti-state")]
     state_dir: PathBuf,
+    /// Endpoint id of a clearnet peer to call. When set, this peer dials it
+    /// instead of waiting for incoming connections.
+    #[arg(long)]
+    dial: Option<EndpointId>,
+    /// Number of echo round trips to run when --dial is set.
+    #[arg(long, default_value_t = 5)]
+    count: usize,
 }
 
 #[tokio::main]
@@ -87,6 +96,15 @@ async fn main() -> Result<()> {
 
     println!();
     println!("tor peer endpoint id: {}", endpoint.id());
+
+    if let Some(target) = args.dial {
+        println!("dialing clearnet peer {target} through the onion relay...");
+        println!();
+        call_clearnet_peer(&endpoint, target, args.relay_onion, args.count).await?;
+        endpoint.close().await;
+        return Ok(());
+    }
+
     println!("dial it from clearnet with:");
     println!(
         "  cargo run -p clear-peer -- --endpoint-id {} --relay-url {}",
@@ -156,6 +174,52 @@ async fn try_ping(
         .unwrap_or_default()
         .to_string();
     Ok(status)
+}
+
+/// Dials a clearnet peer by endpoint id through our onion relay. Our packets
+/// leave over Tor, land on the relay's onion service, and the relay forwards
+/// them to the clearnet peer's relay connection.
+async fn call_clearnet_peer(
+    endpoint: &Endpoint,
+    target: EndpointId,
+    relay_url: RelayUrl,
+    count: usize,
+) -> Result<()> {
+    let addr = EndpointAddr::new(target).with_relay_url(relay_url);
+    let start = std::time::Instant::now();
+    let conn = tokio::time::timeout(Duration::from_secs(120), endpoint.connect(addr, ALPN))
+        .await
+        .context("connect timed out")??;
+    info!(elapsed = ?start.elapsed(), "connected to clearnet peer");
+
+    for i in 0..count {
+        let msg = format!("hello #{i} from tor");
+        let start = std::time::Instant::now();
+        let (mut send, mut recv) = conn.open_bi().await?;
+        send.write_all(msg.as_bytes()).await?;
+        send.finish()?;
+        let reply = recv.read_to_end(64 * 1024).await?;
+        let reply = String::from_utf8(reply)?;
+        anyhow::ensure!(
+            reply == format!("clear-peer echo: {msg}"),
+            "unexpected reply: {reply:?}"
+        );
+        println!("{reply}  (rtt {:?})", start.elapsed());
+    }
+
+    for path in conn.paths().iter() {
+        println!(
+            "path: {:?} selected={} relay={} rtt={:?}",
+            path.remote_addr(),
+            path.is_selected(),
+            path.is_relay(),
+            path.rtt()
+        );
+    }
+
+    conn.close(0u32.into(), b"done");
+    println!("OK: {count} round trips succeeded");
+    Ok(())
 }
 
 async fn serve_echo(conn: Connection) -> Result<()> {

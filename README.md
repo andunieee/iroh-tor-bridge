@@ -44,6 +44,8 @@ makes a non-Tor connection.
 
 ## Run
 
+Tor-only peer as the server, clearnet peer dialing it:
+
 ```sh
 cargo run -p relay                        # prints both relay URLs
 cargo run -p tor-peer -- \
@@ -52,20 +54,48 @@ cargo run -p tor-peer -- \
 cargo run -p clear-peer -- --endpoint-id <id> --relay-url http://127.0.0.1:3340/
 ```
 
+Clearnet peer as the server, Tor-only peer dialing it:
+
+```sh
+cargo run -p relay                        # prints both relay URLs
+cargo run -p clear-peer -- \
+    --relay-url http://127.0.0.1:3340/ \
+    --listen                               # prints its endpoint id
+cargo run -p tor-peer -- \
+    --relay-onion http://<id>.onion:80/ \
+    --relay-clearnet http://127.0.0.1:3340/ \
+    --dial <clear-endpoint-id>
+```
+
 The relay stores its onion key in `relay-arti-state/`, so its onion address stays
 the same across restarts. A fresh onion service can take a minute or two to
 become reachable. tor-peer keeps retrying until it is.
+
+## How the reverse direction works
+
+The relay forwards packets by endpoint id, not by which URL a client used to
+reach it. That means the direction of the iroh connection is independent of the
+direction of the underlying TCP connections:
+
+* the clearnet peer holds a websocket to `http://127.0.0.1:3340/`;
+* the Tor peer holds a websocket to `http://<id>.onion:80/`, which the relay
+  pipes into the very same HTTP port;
+* when the Tor peer calls `endpoint.connect(<clear-endpoint-id>@<onion-url>)`,
+  its QUIC packets travel over Tor to the relay, and the relay hands them to the
+  clearnet peer's existing relay connection.
+
+So the Tor peer is the initiator, the clearnet peer is the acceptor, and neither
+learns a direct address for the other. The Tor peer never makes a non-Tor
+connection, and the clearnet peer never needs to know that the other side is on
+Tor.
 
 ## Status
 
 * [x] clearnet peer dials a Tor-only peer through the relay (the Tor peer is the
       server, the clearnet peer initiates)
-* [ ] Tor-only peer dials a clearnet peer through the relay (the roles are
+* [x] Tor-only peer dials a clearnet peer through the relay (the roles are
       reversed)
 * [ ] replace the echo protocol with cassis traffic
 
-The current framing is one-way because that is the easy direction: a clearnet
-peer can always open a websocket to the relay, while the Tor peer's connection
-arrives over the onion service. The reverse direction needs the Tor peer to
-initiate the iroh connection while the clearnet peer waits, which the same
-relay can also do since it forwards by endpoint id in both directions.
+Both directions are exercised by the echo binaries; see `--listen` and `--dial`
+above.

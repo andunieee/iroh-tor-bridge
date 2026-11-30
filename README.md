@@ -47,24 +47,17 @@ makes a non-Tor connection.
 Tor-only peer as the server, clearnet peer dialing it:
 
 ```sh
-cargo run -p relay                        # prints both relay URLs
-cargo run -p tor-peer -- \
-    --relay-onion http://<id>.onion:80/ \
-    --relay-clearnet http://127.0.0.1:3340/   # prints the clear-peer command
+cargo run -p relay
+cargo run -p tor-peer -- --relay-onion http://<id>.onion:80/
 cargo run -p clear-peer -- --endpoint-id <id> --relay-url http://127.0.0.1:3340/
 ```
 
 Clearnet peer as the server, Tor-only peer dialing it:
 
 ```sh
-cargo run -p relay                        # prints both relay URLs
-cargo run -p clear-peer -- \
-    --relay-url http://127.0.0.1:3340/ \
-    --listen                               # prints its endpoint id
-cargo run -p tor-peer -- \
-    --relay-onion http://<id>.onion:80/ \
-    --relay-clearnet http://127.0.0.1:3340/ \
-    --dial <clear-endpoint-id>
+cargo run -p relay
+cargo run -p clear-peer -- --relay-url http://127.0.0.1:3340/ --listen
+cargo run -p tor-peer -- --relay-onion http://<id>.onion:80/ --dial <id>
 ```
 
 The relay stores its onion key in `relay-arti-state/`, so its onion address stays

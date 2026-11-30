@@ -64,8 +64,7 @@ async fn main() -> Result<()> {
         println!("clear peer endpoint id: {}", endpoint.id());
         println!("call it from the tor peer with:");
         println!(
-            "  cargo run -p tor-peer -- --relay-onion <onion-url> --relay-clearnet {} --dial {}",
-            args.relay_url,
+            "  cargo run -p tor-peer -- --relay-onion <onion-url> --dial {}",
             endpoint.id()
         );
         println!();

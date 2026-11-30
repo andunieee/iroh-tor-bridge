@@ -32,9 +32,6 @@ struct Args {
     /// The relay's onion URL, e.g. http://xxxx.onion:80/
     #[arg(long)]
     relay_onion: RelayUrl,
-    /// The same relay's clearnet URL, advertised to the clearnet peer.
-    #[arg(long)]
-    relay_clearnet: RelayUrl,
     /// Directory for arti state.
     #[arg(long, default_value = "tor-peer-arti-state")]
     state_dir: PathBuf,
@@ -107,9 +104,8 @@ async fn main() -> Result<()> {
 
     println!("dial it from clearnet with:");
     println!(
-        "  cargo run -p clear-peer -- --endpoint-id {} --relay-url {}",
+        "  cargo run -p clear-peer -- --endpoint-id {} --relay-url <clearnet-url>",
         endpoint.id(),
-        args.relay_clearnet
     );
     println!();
 
